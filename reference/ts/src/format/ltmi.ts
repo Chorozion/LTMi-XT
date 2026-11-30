@@ -10,7 +10,7 @@ import {
   type BreadcrumbTreeNode,
   type Locus,
   type Manifest,
-  LTMI_VERSION,
+  LTMI_READABLE_VERSIONS,
 } from "../types.js";
 
 /** Serialize a Bundle to the on-the-wire JSONL form (single string). */
@@ -26,7 +26,7 @@ export function parseJsonl(text: string): { manifest: Manifest; loci: Locus[] } 
   const lines = text.split("\n").filter((l) => l.length > 0);
   if (lines.length === 0) throw new Error("Empty .ltmi stream.");
   const manifest = JSON.parse(lines[0]) as Manifest;
-  if (manifest.kind !== "manifest" || manifest.v !== LTMI_VERSION) {
+  if (manifest.kind !== "manifest" || !(LTMI_READABLE_VERSIONS as readonly string[]).includes(manifest.v)) {
     throw new Error(`Unsupported LTMi version or manifest. v=${(manifest as Manifest).v}`);
   }
   const loci: Locus[] = [];

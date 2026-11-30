@@ -1,7 +1,11 @@
-// LTMi-XT v0.1 type definitions.
-// Mirrors docs/file-format-spec.md.
+// LTMi-XT type definitions (format v0.3.1).
+// Mirrors docs/file-format-spec.md and the v0.3.1 spec §2.3.
 
-export const LTMI_VERSION = "ltmi/0.1" as const;
+export const LTMI_VERSION = "ltmi/0.3.1" as const;
+
+/** Manifest versions this reader accepts. All are reader-compatible per spec §6. */
+export const LTMI_READABLE_VERSIONS = ["ltmi/0.1", "ltmi/0.2", "ltmi/0.3", "ltmi/0.3.1"] as const;
+export type LtmiVersion = (typeof LTMI_READABLE_VERSIONS)[number];
 
 export type LocusKind =
   | "fact"
@@ -12,7 +16,8 @@ export type LocusKind =
   | "opinion"
   | "uncertainty";
 
-export type Horizon = "short" | "long";
+/** `archived`: retired, excluded from default retrieval, kept for provenance (spec §2.5). */
+export type Horizon = "short" | "long" | "archived";
 
 /** Three-level hierarchical path with optional fourth claim level. */
 export type Breadcrumb = [string, string | null, string | null, string | null];
@@ -22,11 +27,11 @@ export type LatticeCoord = readonly [number, number, number];
 
 export interface SourceRef {
   id: string; // s-…
-  offset: [number, number]; // byte offsets [start, end)
+  offset: [number, number]; // UTF-8 byte offsets [start, end) into the source text
 }
 
 export interface Manifest {
-  v: typeof LTMI_VERSION;
+  v: LtmiVersion;
   kind: "manifest";
   corpus_id: string; // c-…
   loci: number;

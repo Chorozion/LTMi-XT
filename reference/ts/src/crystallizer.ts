@@ -94,44 +94,67 @@ function tryParseJson(text: string): unknown {
   }
 }
 
+const STOP = new Set(
+  ("a an the of to in on at by for with as and or but not is are was were be been being this that these those it its " +
+    "from into than then there their they them which who whom what when where how why can could will would should may " +
+    "might do does did has have had also such other some any each all more most very").split(" "),
+);
+
+/** Lowercased ASCII alphanumeric tokens minus stopwords (same rule as the Python verifier). */
+function contentTokens(s: string): string[] {
+  return (s.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((t) => !STOP.has(t));
+}
+
+/** Sentence spans of a slab as [start, end) string indices. */
+function sentenceSpans(slab: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const re = /[^.!?\n]+(?:[.!?]+["')\]]*|$)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(slab)) !== null) {
+    if (m[0].length === 0) { re.lastIndex++; continue; }
+    const lead = m[0].length - m[0].trimStart().length;
+    const body = m[0].trim();
+    if (body.length > 0) out.push([m.index + lead, m.index + lead + body.length]);
+  }
+  return out;
+}
+
+/** Minimum share of a statement's content tokens that its source span must contain. */
+export const MIN_SPAN_RECALL = 0.8;
+
 /**
- * Derive byte offsets server-side. We try (in order):
- *   1. Exact substring match of the statement against the slab.
- *   2. Match of the statement's first ~6 words (handles minor pronoun
- *      resolution edits where the model rephrased "It was..." → "X was...").
- *   3. Trust whatever the model returned in source_offset (legacy support).
- *   4. Fall back to a default span starting at slabStart.
+ * Locate the source span for a statement, in slab string indices.
+ *   1. Exact substring of the slab.
+ *   2. The single sentence (or adjacent pair) holding >= MIN_SPAN_RECALL of the
+ *      statement's content tokens, best recall first, shortest span on ties.
+ * Returns null when neither holds. The caller drops the locus rather than
+ * inventing a span: before 2026-11-30 this function fell back to the model's
+ * own offsets or to [slabStart, slabStart+120), and 28 of the 48 production
+ * loci in the C1-C3 corpora pointed at text that did not contain their claim.
  */
-function deriveOffset(
-  statement: string,
-  slab: string,
-  slabStart: number,
-  raw: RawLocus,
-): [number, number] {
+function deriveOffset(statement: string, slab: string): [number, number] | null {
   const exact = slab.indexOf(statement);
-  if (exact >= 0) return [slabStart + exact, slabStart + exact + statement.length];
-
-  // Strip leading article + take first 5 substantive words to anchor.
-  const cleaned = statement.replace(/^(The |A |An )/i, "");
-  const fragment = cleaned.split(/\s+/).slice(0, 5).join(" ");
-  if (fragment.length >= 12) {
-    const idx = slab.toLowerCase().indexOf(fragment.toLowerCase());
-    if (idx >= 0) {
-      return [slabStart + idx, slabStart + idx + Math.min(statement.length, slab.length - idx)];
+  if (exact >= 0) return [exact, exact + statement.length];
+  const st = contentTokens(statement);
+  if (st.length === 0) return null;
+  const spans = sentenceSpans(slab);
+  const cands: Array<[number, number]> = [...spans];
+  for (let i = 0; i + 1 < spans.length; i++) cands.push([spans[i][0], spans[i + 1][1]]);
+  let best: [number, number] | null = null;
+  let bestRecall = 0;
+  for (const [a, b] of cands) {
+    const have = new Set(contentTokens(slab.slice(a, b)));
+    const recall = st.filter((t) => have.has(t)).length / st.length;
+    if (recall > bestRecall || (recall === bestRecall && best && b - a < best[1] - best[0])) {
+      best = [a, b];
+      bestRecall = recall;
     }
   }
-
-  if (Array.isArray(raw.source_offset) && raw.source_offset.length === 2) {
-    const a = Number(raw.source_offset[0]);
-    const b = Number(raw.source_offset[1]);
-    if (Number.isFinite(a) && Number.isFinite(b) && a >= 0 && b >= a) {
-      return [Math.floor(slabStart + a), Math.floor(slabStart + b)];
-    }
-  }
-  return [slabStart, slabStart + Math.min(120, statement.length)];
+  return best && bestRecall >= MIN_SPAN_RECALL ? best : null;
 }
 
 function coerceLocus(raw: RawLocus, slabStart: number, slab: string): CrystallizedLocus | null {
+  // Offsets here are full-text STRING indices; crystallize() converts them to UTF-8 bytes.
   if (typeof raw.statement !== "string" || raw.statement.trim().length === 0) return null;
   const statement = raw.statement.trim();
   if (statement.length > 600) return null;
@@ -146,7 +169,9 @@ function coerceLocus(raw: RawLocus, slabStart: number, slab: string): Crystalliz
     confidence = raw.confidence;
   }
 
-  const offset = deriveOffset(statement, slab, slabStart, raw);
+  const local = deriveOffset(statement, slab);
+  if (!local) return null; // sx: unlocatable claim is dropped, never given a made-up span
+  const offset: [number, number] = [slabStart + local[0], slabStart + local[1]];
 
   return {
     statement,
@@ -221,7 +246,26 @@ export async function crystallize(
     const out = await crystallizeSlab(slab, start, opts);
     all.push(...out);
   }
+  const toByte = utf8OffsetTable(text);
+  for (const l of all) l.source.offset = [toByte[l.source.offset[0]], toByte[l.source.offset[1]]];
   return dedupeByStatement(all);
+}
+
+/** UTF-8 byte offset of every string index of `text` (length + 1 entries). */
+export function utf8OffsetTable(text: string): number[] {
+  const tab = new Array<number>(text.length + 1);
+  let acc = 0;
+  for (let i = 0; i < text.length; i++) {
+    tab[i] = acc;
+    const c = text.charCodeAt(i);
+    if (c < 0x80) acc += 1;
+    else if (c < 0x800) acc += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) acc += 4; // high surrogate carries the 4-byte pair
+    else if (c >= 0xdc00 && c <= 0xdfff) acc += 0; // low surrogate already counted
+    else acc += 3;
+  }
+  tab[text.length] = acc;
+  return tab;
 }
 
 function dedupeByStatement(loci: CrystallizedLocus[]): CrystallizedLocus[] {
@@ -236,4 +280,4 @@ function dedupeByStatement(loci: CrystallizedLocus[]): CrystallizedLocus[] {
   return out;
 }
 
-export const _internals = { splitSlabs, tryParseJson, coerceLocus, dedupeByStatement, deriveOffset };
+export const _internals = { splitSlabs, tryParseJson, coerceLocus, dedupeByStatement, deriveOffset, sentenceSpans, contentTokens };

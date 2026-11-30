@@ -26,40 +26,38 @@
 
 import { createHash } from "node:crypto";
 import type { Breadcrumb, LatticeCoord } from "../types.js";
+import { blake2b, blake2bHex } from "./blake2b.js";
+
+const utf8 = new TextEncoder();
+
 
 const LATTICE_DIM = 64;
 
-export function blake2b128Hex(input: string): string {
-  // Node OpenSSL exposes blake2b512 starting in modern releases. Truncate
-  // to 128 bits (32 hex chars).
-  const h = createHash("blake2b512").update(input, "utf8").digest("hex");
-  return h.slice(0, 32);
-}
-
-function firstByte(hashHex: string): number {
-  return parseInt(hashHex.slice(0, 2), 16);
+export function blake2b128Hex(input: string | Uint8Array): string {
+  // Native BLAKE2b with digest_size=16, per spec §2.4 and format spec §2.2.
+  // Before 2026-11-30 this truncated blake2b512, which is a different function:
+  // ids and coords from that version are not reproducible by spec implementations.
+  return blake2bHex(input, 16);
 }
 
 /**
- * Compute the lattice coordinate for a breadcrumb path.
+ * Compute the lattice coordinate for a breadcrumb path (spec v0.3 §2.4).
  *
- * Cell address uses topic / subtopic / concept levels. The fourth `claim`
- * level is intentionally not part of the cell address — multiple claims at
- * the same concept share a cell, which is the property retrieval relies on.
+ * Axis k (k = 1, 2, 3) hashes the lowercase "/"-joined first k breadcrumb
+ * levels with BLAKE2b-128 and takes the first 4 digest bytes big-endian mod 64.
+ * The fourth `claim` level is not part of the cell address, so claims under
+ * one concept share a cell. Null levels hash as empty strings.
+ * String.prototype.toLowerCase and Python str.lower() agree here, including
+ * Greek final sigma (golden test in tests/conformance.test.mts).
  */
 export function latticeCoord(breadcrumb: Breadcrumb): LatticeCoord {
-  const topic = breadcrumb[0] ?? "";
-  const subtopic = breadcrumb[1] ?? "";
-  const concept = breadcrumb[2] ?? "";
-
-  const hT = blake2b128Hex("ltmi/topic:" + topic);
-  const hS = blake2b128Hex("ltmi/sub:" + topic + "|" + subtopic);
-  const hC = blake2b128Hex("ltmi/con:" + topic + "|" + subtopic + "|" + concept);
-
-  const x = firstByte(hT) % LATTICE_DIM;
-  const y = firstByte(hS) % LATTICE_DIM;
-  const z = firstByte(hC) % LATTICE_DIM;
-  return [x, y, z] as const;
+  const parts = breadcrumb.map((b) => b ?? "");
+  const axis = (k: number): number => {
+    const d = blake2b(utf8.encode(parts.slice(0, k).join("/").toLowerCase()), 16);
+    const u32 = ((d[0] << 24) >>> 0) + (d[1] << 16) + (d[2] << 8) + d[3];
+    return u32 % LATTICE_DIM;
+  };
+  return [axis(1), axis(2), axis(3)] as const;
 }
 
 /** Chebyshev (L∞) distance between two cells. */

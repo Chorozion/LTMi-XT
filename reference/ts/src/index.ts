@@ -47,21 +47,23 @@ export {
 } from "./format/lattice.js";
 export type { MultiResCoord } from "./format/lattice.js";
 export { canonicalJson } from "./format/canonical-json.js";
+export { blake2b, blake2bHex } from "./format/blake2b.js";
+export { blake2b128Hex } from "./format/lattice.js";
 
 // Pipeline stages
-export { crystallize, crystallizeSlab } from "./crystallizer.js";
+export { crystallize, crystallizeSlab, utf8OffsetTable, MIN_SPAN_RECALL } from "./crystallizer.js";
 export type { CrystallizedLocus, CrystallizerOptions } from "./crystallizer.js";
 
 export { topologize } from "./topologizer.js";
 export type { TopologizedLocus, TopologizerOptions } from "./topologizer.js";
 
-export { chronologize } from "./chronologizer.js";
-export type { ChronoOptions } from "./chronologizer.js";
+export { chronologize, applyLifecycle } from "./chronologizer.js";
+export type { ChronoOptions, LifecycleOptions } from "./chronologizer.js";
 
 export { buildBundle } from "./indexer.js";
 export type { IngestSource, IndexOptions } from "./indexer.js";
 
-export { retrieve, touch } from "./retriever.js";
+export { retrieve, touch, getById } from "./retriever.js";
 export type { RetrieverOptions, RetrievalResult } from "./retriever.js";
 
 export { locusToRow, toTrainingJsonl } from "./fine-tune.js";

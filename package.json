@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "node --test --import tsx tests/smoke.test.mts",
+    "test": "node --test --import tsx tests/smoke.test.mts tests/conformance.test.mts",
     "ltmi": "node apps/cli/dist/main.js",
     "serve": "npm run build -w reference/ts && npm run build -w apps/cli && node apps/cli/dist/main.js serve",
     "clean": "rimraf reference/ts/dist apps/cli/dist"

@@ -6,6 +6,53 @@ The file format itself follows semantic versioning. The reference TypeScript
 implementation tracks the format version. Patch revisions (e.g., 0.3.1)
 amend documentation and empirical findings without changing the format.
 
+## [0.3.1-r1] — 2026-11-30 — reference brought into conformance with the spec
+
+Found by an external verification pass that rebuilt every derivation
+independently in Python and checked existing bundles byte by byte.
+
+### Fixed (breaking for ids and lattice coords produced by earlier reference builds)
+
+- **BLAKE2b-128.** `blake2b128Hex` truncated a blake2b512 digest. The spec
+  and the Python implementation use native BLAKE2b with digest_size=16, a
+  different function. Added `format/blake2b.ts` (RFC 7693); ids now match
+  Python `hashlib` (3,000-case fuzz, 0 mismatches; same fuzz on the old code:
+  3,000 of 3,000 mismatched).
+- **Lattice coordinates** now follow spec §2.4 exactly (lowercase "/"-joined
+  prefixes, first 4 digest bytes big-endian mod 64). The old construction
+  hashed "ltmi/topic:" prefixes case-sensitively and took one byte.
+- **Byte offsets.** The crystallizer reported JavaScript string indices
+  (UTF-16 units), not UTF-8 bytes, and when it could not find a statement it
+  fell back to the model's own offsets or to `[slabStart, slabStart+120)`.
+  On the C1-C3 production corpora 28 of 48 loci pointed at text that did not
+  contain their claim. Offsets are now UTF-8 bytes; a statement is placed on
+  an exact match or on the sentence (or adjacent pair) holding at least 80%
+  of its content tokens, and is dropped otherwise. No invented spans.
+- **Horizon lifecycle** (spec §2.5) was specified but unimplemented. Added
+  the `archived` horizon, `applyLifecycle()` (short decay, long → archived
+  after 90 days unreferenced), decay reinforcement in `touch()`, archived
+  exclusion in `retrieve()` (opt back in with `includeArchived`), and
+  `getById()`.
+- **Determinism.** `manifest.created` read the wall clock; it now comes from
+  `opts.chrono.now`, and two builds of the same input are byte-identical.
+- **Versions.** Writer emits `ltmi/0.3.1`; reader accepts 0.1 through 0.3.1.
+
+### Added
+
+- `tests/conformance.test.mts`: golden values from Python hashlib and the
+  spec pseudocode, the RFC 7693 vector, UTF-8 offsets on non-ASCII text,
+  dropped unlocatable statements, lifecycle and archived retrieval.
+- `tools/python/ltmi_validate.py` + `ltmi_core.py`: the conformance validator
+  promised in file-format-spec §13, with source-span grounding checks and a
+  BLAKE2b-256 Merkle root over loci for corpus-level proofs.
+
+### Migration
+
+Bundles from earlier reference builds keep valid statements and breadcrumbs
+but their ids, lattice coords and many offsets do not verify. Re-derive them
+with a migration tool that re-locates each statement in its source and drops
+what it cannot ground (see the 2026-11 verification report).
+
 ## [0.3.1] — 2026-05-12
 
 ### Reframed (file format unchanged)

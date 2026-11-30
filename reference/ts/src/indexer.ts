@@ -105,7 +105,8 @@ export async function buildBundle(
     corpus_id: corpusId,
     loci: allLoci.length,
     lattice: { dim: 64, shape: "cube" },
-    created: new Date().toISOString(),
+    // sx: build clock comes from opts.chrono.now so identical inputs give identical bundles.
+    created: (opts.chrono?.now ? opts.chrono.now() : new Date()).toISOString(),
     sources: Array.from(sources.keys()),
     producer: opts.producer ?? "ltmi-xt-ts/0.1",
     crystallizer_model: opts.crystallizer.provider.name,

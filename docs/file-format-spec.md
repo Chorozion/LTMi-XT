@@ -161,7 +161,7 @@ Every line after the manifest.
 | `confidence` | number | `[0, 1]`. The producer's reported confidence in extraction faithfulness. |
 | `horizon` | string | `"short"` or `"long"`. |
 | `decay` | number | `[0, 1]`. Long-horizon loci MUST have `decay = 1.0`. |
-| `source` | object | `{ "id": <s-…>, "offset": [start, end] }`. Byte offsets into the source text. |
+| `source` | object | `{ "id": <s-…>, "offset": [start, end] }`. UTF-8 byte offsets into the source text, end exclusive. |
 | `first_seen` | string | ISO-8601 UTC. |
 | `last_referenced` | string | ISO-8601 UTC. |
 
@@ -340,7 +340,9 @@ A consumer is **conformant v0.1** if it:
 ## 13 — Reference
 
 - Reference implementation: `reference/ts/` in this repository.
-- Validation tool: `reference/ts/src/validator.ts` (planned in v0.2).
+- Validation tool: `tools/python/ltmi_validate.py` (added 2026-11-30): every
+  conformance clause above, UTF-8 offset grounding against `sources/`, and a
+  BLAKE2b-256 Merkle root over loci.
 - Golden test corpora: `tests/golden/` in this repository.
 
 ---

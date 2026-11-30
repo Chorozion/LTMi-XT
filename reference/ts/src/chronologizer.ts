@@ -73,3 +73,40 @@ export function chronologize(
 }
 
 export const _internals = { decayWeight };
+
+// ─── Horizon lifecycle (spec v0.3 §2.5) ────────────────────────────────
+// Added 2026-11-30. Before this, the reference had no `archived` horizon and
+// no demotion path, so §2.5 was specified but unimplemented.
+
+export interface LifecycleOptions {
+  /** Current time. Required so the lifecycle is reproducible. */
+  now: Date;
+  /** long → archived after this many days unreferenced. Default 90. */
+  archiveAfterDays?: number;
+  /** Half-life for short-horizon decay, in hours. Spec reference: 1 hour. */
+  shortHalfLifeHours?: number;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Apply time-based decay and demotion in place. Returns the ids demoted.
+ *   short:    decay = exp(-ln2 * age / half_life), age since last_referenced
+ *   long:     decay stays 1.0; demoted to archived when unreferenced > archiveAfterDays
+ *   archived: untouched (provenance, statement and source are never modified)
+ */
+export function applyLifecycle(loci: Locus[], opts: LifecycleOptions): string[] {
+  const archiveMs = (opts.archiveAfterDays ?? 90) * DAY_MS;
+  const halfLifeMs = (opts.shortHalfLifeHours ?? 1) * 3_600_000;
+  const demoted: string[] = [];
+  for (const l of loci) {
+    const idle = opts.now.getTime() - new Date(l.last_referenced).getTime();
+    if (l.horizon === "short") {
+      l.decay = Math.exp((-Math.LN2 * Math.max(0, idle)) / halfLifeMs);
+    } else if (l.horizon === "long" && idle > archiveMs) {
+      l.horizon = "archived";
+      demoted.push(l.id);
+    }
+  }
+  return demoted;
+}

@@ -21,6 +21,8 @@ export interface RetrieverOptions {
   radius?: number;
   /** Top-K to return. Default 8. */
   k?: number;
+  /** Include archived loci. Default false: spec §2.5 excludes them from default retrieval. */
+  includeArchived?: boolean;
   /** Score weights — see paper §3.6 / §7. */
   weights?: { lattice: number; confidence: number; decay: number; prefix: number };
 }
@@ -105,7 +107,8 @@ export async function retrieve(query: string, opts: RetrieverOptions): Promise<R
   // instead of just the highest-confidence ones.
   const queryTokens = !queryBreadcrumb ? tokenizeForKeywordMatch(query) : null;
 
-  const scored = opts.loci.map((locus) => {
+  const pool = opts.includeArchived ? opts.loci : opts.loci.filter((l) => l.horizon !== "archived");
+  const scored = pool.map((locus) => {
     const dLat = queryCell
       ? chebyshev(locus.lattice as [number, number, number], queryCell)
       : Infinity;
@@ -159,18 +162,29 @@ export async function retrieve(query: string, opts: RetrieverOptions): Promise<R
   };
 }
 
-/** Mark loci as referenced after retrieval. Mutates the array in place. */
+/** Explicit lookup by id. Returns archived loci too (spec: retrievable by explicit ID). */
+export function getById(loci: Locus[], id: string): Locus | undefined {
+  return loci.find((l) => l.id === id);
+}
+
+/**
+ * Mark loci as referenced after retrieval. Mutates the array in place.
+ * Reinforcement per spec §2.5: decay *= 1.05 capped at 1.0; promotion
+ * short → long at `consolidationThreshold` references.
+ */
 export function touch(
   loci: Locus[],
   ids: string[],
   consolidationThreshold = 3,
+  at: Date = new Date(),
 ): void {
-  const now = new Date().toISOString();
+  const now = at.toISOString();
   const idSet = new Set(ids);
   for (const locus of loci) {
     if (!idSet.has(locus.id)) continue;
     locus.references = (locus.references ?? 0) + 1;
     locus.last_referenced = now;
+    locus.decay = Math.min(1.0, locus.decay * 1.05);
     if (locus.horizon === "short" && locus.references >= consolidationThreshold) {
       locus.horizon = "long";
       locus.decay = 1.0;
